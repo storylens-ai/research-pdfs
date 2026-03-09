@@ -179,43 +179,6 @@
 </head>
 <body>
 
-  <!-- Auth gate -->
-  <div id="auth-gate" style="position:fixed;inset:0;background:var(--bg);z-index:9999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1rem;">
-    <h1 style="color:var(--cyan);">RVS</h1>
-    <p style="color:var(--text2);font-size:0.85rem;">Formal Verification of Quantized ML Kernels</p>
-    <button id="login-btn" style="background:var(--blue);color:#000;border:none;padding:0.7rem 2rem;border-radius:6px;font-size:0.9rem;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:1rem;">Sign in with Google</button>
-    <p id="auth-error" style="color:var(--red);font-size:0.8rem;display:none;"></p>
-  </div>
-
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-  <script>
-    firebase.initializeApp({
-      apiKey: "AIzaSyA5DdYAi8NLv_BuYFMgT_xZTFPv3wJZBo4",
-      authDomain: "wonos-factory.firebaseapp.com",
-      projectId: "wonos-factory",
-      storageBucket: "wonos-factory.appspot.com",
-      messagingSenderId: "429442891052",
-      appId: "1:429442891052:web:9182149ad5b4b448f64089"
-    });
-    const ALLOWED = ["yiidtw@gmail.com"];
-    const gate = document.getElementById("auth-gate");
-    firebase.auth().onAuthStateChanged(u => {
-      if (u && ALLOWED.includes(u.email)) gate.style.display = "none";
-      else if (u) {
-        document.getElementById("auth-error").textContent = `Access denied: ${u.email}`;
-        document.getElementById("auth-error").style.display = "block";
-        firebase.auth().signOut();
-      }
-    });
-    document.getElementById("login-btn").addEventListener("click", () => {
-      firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => {
-        document.getElementById("auth-error").textContent = e.message;
-        document.getElementById("auth-error").style.display = "block";
-      });
-    });
-  </script>
-
   <!-- Top bar -->
   <div class="topbar">
     <div class="topbar-left">
@@ -267,38 +230,6 @@
     </div>
     <div class="bottom-right" id="proof-steps"></div>
   </div>
-
-  <!-- Debug console (visible on page) -->
-  <div id="debug-console" style="position:fixed;bottom:0;left:0;right:0;max-height:150px;overflow-y:auto;background:#1a1a2e;border-top:2px solid #e94560;font-size:0.7rem;padding:0.3rem 0.5rem;z-index:8888;display:block;">
-    <div style="color:#e94560;font-weight:bold;margin-bottom:0.2rem;">Debug Console</div>
-    <div id="debug-log" style="color:#ccc;white-space:pre-wrap;font-family:monospace;"></div>
-  </div>
-  <script>
-    const _dbg = document.getElementById('debug-log');
-    const _logUrl = location.origin + '/log';
-    function _log(level, ...args) {
-      const ts = new Date().toISOString().slice(11,23);
-      const msg = args.map(a => {
-        if (a instanceof Error) return a.message + '\n' + (a.stack || '');
-        if (typeof a === 'object') try { return JSON.stringify(a); } catch { return String(a); }
-        return String(a);
-      }).join(' ');
-      const color = level === 'ERR' ? '#f85149' : level === 'WARN' ? '#d29922' : '#8b949e';
-      _dbg.innerHTML += `<span style="color:${color}">[${ts}] ${level}: ${msg.replace(/</g,'&lt;')}</span>\n`;
-      _dbg.parentElement.scrollTop = _dbg.parentElement.scrollHeight;
-      // POST to server
-      try { fetch(_logUrl, { method: 'POST', body: `${level}: ${msg}` }).catch(()=>{}); } catch {}
-    }
-    window.onerror = (msg, src, line, col, err) => { _log('ERR', `${msg} (${src}:${line}:${col})`); };
-    window.onunhandledrejection = (e) => { _log('ERR', 'Unhandled promise:', e.reason); };
-    const _origErr = console.error;
-    console.error = (...a) => { _log('ERR', ...a); _origErr.apply(console, a); };
-    const _origWarn = console.warn;
-    console.warn = (...a) => { _log('WARN', ...a); _origWarn.apply(console, a); };
-    const _origLog = console.log;
-    console.log = (...a) => { _log('LOG', ...a); _origLog.apply(console, a); };
-    _log('LOG', 'Debug console ready, reporting to ' + _logUrl);
-  </script>
 
   <script type="module">
     let z3 = null, kernels = [], activeKernel = null;
