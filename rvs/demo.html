@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RVS — Formal Verification of Quantized ML Kernels</title>
+  <style>
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface2: #1c2128;
+      --border: #30363d; --text: #e6edf3; --text2: #8b949e;
+      --green: #3fb950; --red: #f85149; --blue: #58a6ff;
+      --cyan: #39d353; --yellow: #d29922; --purple: #bc8cff;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+      background: var(--bg); color: var(--text);
+      height: 100vh; overflow: hidden;
+      display: flex; flex-direction: column;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.5rem 1rem; border-bottom: 1px solid var(--border);
+      background: var(--surface); flex-shrink: 0;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 1rem; }
+    .topbar h1 { font-size: 1rem; color: var(--cyan); }
+    .topbar .chain { font-size: 0.7rem; color: var(--text2); }
+    .topbar .chain span { color: var(--blue); }
+    .topbar .chain .arr { color: var(--text2); margin: 0 0.2rem; }
+    .topbar-right { display: flex; align-items: center; gap: 0.8rem; }
+    .z3-badge {
+      font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 4px;
+      background: var(--surface2); border: 1px solid var(--border);
+    }
+    .z3-badge .dot {
+      display: inline-block; width: 6px; height: 6px;
+      border-radius: 50%; margin-right: 0.3rem; vertical-align: middle;
+    }
+    .dot.loading { background: var(--yellow); animation: pulse 1s infinite; }
+    .dot.ready { background: var(--green); }
+    .dot.error { background: var(--red); }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .btn {
+      background: var(--green); color: #000; border: none;
+      padding: 0.35rem 1rem; border-radius: 4px; font-size: 0.75rem;
+      font-weight: bold; cursor: pointer; font-family: inherit;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn:hover:not(:disabled) { opacity: 0.85; }
+    .btn-clear {
+      background: var(--surface2); color: var(--text2);
+      border: 1px solid var(--border);
+    }
+    .btn-clear:hover:not(:disabled) { color: var(--text); border-color: var(--text2); opacity: 1; }
+
+    /* ── Main layout ── */
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── Column 1: Tree ── */
+    .tree-col {
+      width: 220px; min-width: 180px; border-right: 1px solid var(--border);
+      background: var(--surface); overflow-y: auto; flex-shrink: 0;
+    }
+    .tree-section {
+      padding: 0.5rem 0.6rem 0.2rem; font-size: 0.65rem;
+      color: var(--text2); text-transform: uppercase; letter-spacing: 0.05em;
+    }
+    .tree-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.35rem 0.6rem 0.35rem 1rem; cursor: pointer;
+      font-size: 0.78rem; border-left: 2px solid transparent;
+      transition: background 0.1s;
+    }
+    .tree-item:hover { background: var(--surface2); }
+    .tree-item.active {
+      background: rgba(88,166,255,0.08);
+      border-left-color: var(--blue);
+    }
+    .tree-item .name { flex: 1; }
+    .tree-item .actions {
+      display: flex; gap: 0.15rem; align-items: center; margin-right: 0.3rem;
+      opacity: 0; transition: opacity 0.15s;
+    }
+    .tree-item:hover .actions, .tree-item.active .actions { opacity: 1; }
+    .tree-item .act-btn {
+      background: none; border: none; cursor: pointer;
+      font-size: 0.7rem; padding: 0.1rem 0.2rem; border-radius: 3px;
+      line-height: 1; color: var(--text2);
+    }
+    .tree-item .act-btn:hover { background: var(--surface2); color: var(--text); }
+    .tree-item .badge {
+      font-size: 0.6rem; padding: 0.05rem 0.3rem; border-radius: 3px;
+      font-weight: bold; width: 3.5em; text-align: center; flex-shrink: 0;
+    }
+    .badge.pending { color: var(--text2); }
+    .badge.running { color: var(--yellow); }
+    .badge.unsat { color: var(--green); background: rgba(63,185,80,0.12); }
+    .badge.fail { color: var(--red); background: rgba(248,81,73,0.12); }
+
+    /* ── Code columns ── */
+    .code-area {
+      flex: 1; display: flex; overflow: hidden;
+    }
+    .code-col {
+      flex: 1; display: flex; flex-direction: column;
+      border-right: 1px solid var(--border); min-width: 0;
+    }
+    .code-col:last-child { border-right: none; }
+    .col-header {
+      padding: 0.4rem 0.7rem; font-size: 0.7rem; font-weight: bold;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      color: var(--text2); flex-shrink: 0;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .col-header .filename { color: var(--blue); font-weight: normal; }
+    .col-header.spec { border-bottom: 2px solid var(--cyan); }
+    .col-header.spec .col-tag { color: var(--cyan); font-size: 0.6rem; opacity: 0.7; }
+    .col-header.artifact { border-bottom: 2px solid var(--yellow); }
+    .col-header.artifact .col-tag { color: var(--yellow); font-size: 0.6rem; opacity: 0.7; }
+    .code-content {
+      flex: 1; overflow: auto; padding: 0.5rem 0.7rem;
+      font-size: 0.72rem; line-height: 1.6;
+      background: var(--bg); white-space: pre; tab-size: 2;
+      color: var(--text);
+    }
+    .code-content.empty {
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text2); font-size: 0.8rem; white-space: normal;
+    }
+    /* Line numbers */
+    .code-line { display: flex; }
+    #mlir-code .code-line[data-var] { cursor: pointer; }
+    #mlir-code .code-line[data-var]:hover { background: rgba(88,166,255,0.06); }
+    .code-line .ln {
+      color: var(--text2); opacity: 0.4; min-width: 2.5em;
+      text-align: right; padding-right: 1em; user-select: none;
+    }
+    .code-line .lc { flex: 1; }
+    .code-line.hl { background: rgba(88,166,255,0.12); }
+    .code-line.hl .ln { opacity: 1; color: var(--blue); }
+    /* Syntax hints */
+    .kw { color: var(--purple); }
+    .cm { color: var(--text2); font-style: italic; }
+    .ty { color: var(--cyan); }
+    .fn { color: var(--blue); }
+
+    /* ── Bottom bar ── */
+    .bottombar {
+      border-top: 1px solid var(--border); background: var(--surface);
+      padding: 0.4rem 1rem; font-size: 0.72rem; flex-shrink: 0;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .bottom-left { display: flex; gap: 1.5rem; }
+    .bottom-item .label { color: var(--text2); }
+    .bottom-item .val { color: var(--cyan); font-weight: bold; }
+    .bottom-right { display: flex; gap: 1.5rem; }
+    .proof-step {
+      display: flex; align-items: center; gap: 0.3rem;
+    }
+    .proof-step .step-label { color: var(--text2); }
+    .proof-step .step-val { font-weight: bold; width: 3.5em; text-align: center; display: inline-block; }
+    .step-val.unsat { color: var(--green); }
+    .step-val.pending { color: var(--text2); }
+    .step-val.running { color: var(--yellow); }
+
+    /* Verdict overlay */
+    .verdict-bar {
+      display: none; padding: 0.5rem 1rem;
+      background: rgba(63,185,80,0.08); border-top: 1px solid var(--green);
+      text-align: center; font-size: 0.8rem; color: var(--green);
+      font-weight: bold; flex-shrink: 0;
+    }
+    .verdict-bar.show { display: block; }
+    .verdict-bar .sub { font-weight: normal; color: var(--text2); font-size: 0.7rem; }
+  </style>
+</head>
+<body>
+
+  <!-- Auth gate -->
+  <div id="auth-gate" style="position:fixed;inset:0;background:var(--bg);z-index:9999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1rem;">
+    <h1 style="color:var(--cyan);">RVS</h1>
+    <p style="color:var(--text2);font-size:0.85rem;">Formal Verification of Quantized ML Kernels</p>
+    <button id="login-btn" style="background:var(--blue);color:#000;border:none;padding:0.7rem 2rem;border-radius:6px;font-size:0.9rem;font-weight:bold;cursor:pointer;font-family:inherit;margin-top:1rem;">Sign in with Google</button>
+    <p id="auth-error" style="color:var(--red);font-size:0.8rem;display:none;"></p>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script>
+    firebase.initializeApp({
+      apiKey: "AIzaSyA5DdYAi8NLv_BuYFMgT_xZTFPv3wJZBo4",
+      authDomain: "wonos-factory.firebaseapp.com",
+      projectId: "wonos-factory",
+      storageBucket: "wonos-factory.appspot.com",
+      messagingSenderId: "429442891052",
+      appId: "1:429442891052:web:9182149ad5b4b448f64089"
+    });
+    const ALLOWED = ["yiidtw@gmail.com"];
+    const gate = document.getElementById("auth-gate");
+    firebase.auth().onAuthStateChanged(u => {
+      if (u && ALLOWED.includes(u.email)) gate.style.display = "none";
+      else if (u) {
+        document.getElementById("auth-error").textContent = `Access denied: ${u.email}`;
+        document.getElementById("auth-error").style.display = "block";
+        firebase.auth().signOut();
+      }
+    });
+    document.getElementById("login-btn").addEventListener("click", () => {
+      firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => {
+        document.getElementById("auth-error").textContent = e.message;
+        document.getElementById("auth-error").style.display = "block";
+      });
+    });
+  </script>
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <h1>RVS</h1>
+      <span class="z3-badge"><span class="dot loading" id="z3-dot"></span><span id="z3-text">Loading Z3...</span></span>
+      <button class="btn" id="run-all" disabled>Run All</button>
+      <button class="btn btn-clear" id="clear-all" disabled>Clear All</button>
+    </div>
+    <div class="topbar-right">
+      <span class="chain">
+        <span>MLIR</span><span class="arr">&rarr;</span>
+        <span>LLVM IR</span><span class="arr">&rarr;</span>
+        <span>RVV asm</span><span class="arr">&rarr;</span>
+        <span>Sail ISA</span>
+      </span>
+    </div>
+  </div>
+
+  <!-- Main 4-column layout -->
+  <div class="main">
+    <!-- Col 1: Tree -->
+    <div class="tree-col" id="tree"></div>
+
+    <!-- Col 2-4: Code viewers -->
+    <div class="code-area">
+      <div class="code-col">
+        <div class="col-header spec"><span class="col-tag">SPEC</span>&ensp;MLIR <span class="filename" id="mlir-file"></span></div>
+        <div class="code-content empty" id="mlir-code">Select a kernel</div>
+      </div>
+      <div class="code-col">
+        <div class="col-header artifact"><span class="col-tag">ARTIFACT</span>&ensp;LLVM IR <span class="filename" id="llvm-file"></span></div>
+        <div class="code-content empty" id="llvm-code">Select a kernel</div>
+      </div>
+      <div class="code-col">
+        <div class="col-header artifact"><span class="col-tag">PROOF</span>&ensp;SMT-LIB2 <span class="filename" id="smt-file"></span></div>
+        <div class="code-content empty" id="smt-code">Select a kernel</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom status bar -->
+  <div class="verdict-bar" id="verdict"></div>
+  <div class="bottombar">
+    <div class="bottom-left">
+      <div class="bottom-item"><span class="label">Kernels: </span><span class="val" id="stat-k">0</span></div>
+      <div class="bottom-item"><span class="label">Proofs: </span><span class="val" id="stat-p">0</span></div>
+      <div class="bottom-item"><span class="label">ISAs: </span><span class="val">2</span></div>
+      <div class="bottom-item"><span class="label">Total: </span><span class="val" id="stat-time">—</span></div>
+    </div>
+    <div class="bottom-right" id="proof-steps"></div>
+  </div>
+
+  <!-- Debug console (visible on page) -->
+  <div id="debug-console" style="position:fixed;bottom:0;left:0;right:0;max-height:150px;overflow-y:auto;background:#1a1a2e;border-top:2px solid #e94560;font-size:0.7rem;padding:0.3rem 0.5rem;z-index:8888;display:block;">
+    <div style="color:#e94560;font-weight:bold;margin-bottom:0.2rem;">Debug Console</div>
+    <div id="debug-log" style="color:#ccc;white-space:pre-wrap;font-family:monospace;"></div>
+  </div>
+  <script>
+    const _dbg = document.getElementById('debug-log');
+    const _logUrl = location.origin + '/log';
+    function _log(level, ...args) {
+      const ts = new Date().toISOString().slice(11,23);
+      const msg = args.map(a => {
+        if (a instanceof Error) return a.message + '\n' + (a.stack || '');
+        if (typeof a === 'object') try { return JSON.stringify(a); } catch { return String(a); }
+        return String(a);
+      }).join(' ');
+      const color = level === 'ERR' ? '#f85149' : level === 'WARN' ? '#d29922' : '#8b949e';
+      _dbg.innerHTML += `<span style="color:${color}">[${ts}] ${level}: ${msg.replace(/</g,'&lt;')}</span>\n`;
+      _dbg.parentElement.scrollTop = _dbg.parentElement.scrollHeight;
+      // POST to server
+      try { fetch(_logUrl, { method: 'POST', body: `${level}: ${msg}` }).catch(()=>{}); } catch {}
+    }
+    window.onerror = (msg, src, line, col, err) => { _log('ERR', `${msg} (${src}:${line}:${col})`); };
+    window.onunhandledrejection = (e) => { _log('ERR', 'Unhandled promise:', e.reason); };
+    const _origErr = console.error;
+    console.error = (...a) => { _log('ERR', ...a); _origErr.apply(console, a); };
+    const _origWarn = console.warn;
+    console.warn = (...a) => { _log('WARN', ...a); _origWarn.apply(console, a); };
+    const _origLog = console.log;
+    console.log = (...a) => { _log('LOG', ...a); _origLog.apply(console, a); };
+    _log('LOG', 'Debug console ready, reporting to ' + _logUrl);
+  </script>
+
+  <script type="module">
+    let z3 = null, kernels = [], activeKernel = null;
+    const cache = { smt: {}, spec: {} };
+    const verified = {};  // kernel id -> { results: { proofId: 'unsat'|'fail' } }
+
+    // ── Data ──
+    async function loadKernels() {
+      const r = await fetch('kernels.json');
+      const d = await r.json();
+      kernels = d.kernels;
+      document.getElementById('stat-k').textContent = kernels.length;
+      document.getElementById('stat-p').textContent = kernels.reduce((a,k) => a + k.proofs.length, 0);
+      renderTree();
+    }
+
+    async function loadFile(type, name) {
+      const key = type + '/' + name;
+      if (cache.spec[key]) return cache.spec[key];
+      try {
+        const base = type === 'smt' ? 'smt' : 'specs';
+        const r = await fetch(`${base}/${name}`);
+        const t = await r.text();
+        cache.spec[key] = t;
+        return t;
+      } catch { return '(not available)'; }
+    }
+
+    // ── Tree ──
+    function renderTree() {
+      const tree = document.getElementById('tree');
+      const groups = [
+        { label: 'Quantized Dot Products', ids: ['q4_0','q4_1','q5_0','q5_1','q8_0'] },
+        { label: 'K-Quant Formats', ids: ['q2_k','q3_k','q4_k','q5_k','q6_k'] },
+        { label: 'Multi-Config', ids: ['vecadd','vecadd_i32'] },
+        { label: 'Other Kernels', ids: ['conv1d'] },
+        { label: 'Cross-ISA', ids: ['cross_isa'] },
+      ];
+
+      for (const g of groups) {
+        const sec = document.createElement('div');
+        sec.className = 'tree-section';
+        sec.textContent = g.label;
+        tree.appendChild(sec);
+
+        for (const id of g.ids) {
+          const k = kernels.find(k => k.id === id);
+          if (!k) continue;
+          const item = document.createElement('div');
+          item.className = 'tree-item';
+          item.id = `tree-${k.id}`;
+          item.innerHTML = `
+            <span class="name">${k.name}</span>
+            <span class="actions">
+              <button class="act-btn" title="Run proof" data-action="run" data-kid="${k.id}">&#9654;</button>
+              <button class="act-btn" title="Clear result" data-action="clear" data-kid="${k.id}">&#10005;</button>
+            </span>
+            <span class="badge pending" id="badge-${k.id}">&mdash;</span>`;
+          // Click name to select, buttons have their own handlers
+          item.addEventListener('click', (e) => {
+            if (e.target.closest('.act-btn')) return;
+            selectKernel(k);
+          });
+          tree.appendChild(item);
+        }
+      }
+    }
+
+    // Extract header comment lines from a file
+    function headerComments(text, commentPrefix) {
+      const lines = text.split('\n');
+      const out = [];
+      for (const line of lines) {
+        if (line.trimStart().startsWith(commentPrefix) || line.trim() === '') out.push(line);
+        else break;
+      }
+      return out.join('\n');
+    }
+
+    // ── Select kernel (show header comments only, don't load full content) ──
+    async function selectKernel(k) {
+      activeKernel = k;
+
+      // Update tree highlight
+      document.querySelectorAll('.tree-item').forEach(el => el.classList.remove('active'));
+      document.getElementById(`tree-${k.id}`).classList.add('active');
+
+      // Show filenames
+      document.getElementById('mlir-file').textContent = k.mlir;
+      document.getElementById('llvm-file').textContent = k.llvm;
+      document.getElementById('smt-file').textContent = k.proofs[0] + '.smt2';
+
+      // Load files into cache but only show headers
+      const [mlir, llvm, smt] = await Promise.all([
+        loadFile('spec', k.mlir),
+        loadFile('spec', k.llvm),
+        loadFile('smt', k.proofs[0] + '.smt2'),
+      ]);
+
+      const v = verified[k.id];
+      if (v) {
+        // Already ran — show full content
+        renderCode('mlir-code', mlir, 'mlir');
+        renderCode('llvm-code', llvm, 'llvm');
+        renderCode('smt-code', smt, 'smt');
+      } else {
+        // Not yet ran — show header comments only
+        renderCode('mlir-code', headerComments(mlir, '//'), 'mlir');
+        renderCode('llvm-code', headerComments(llvm, ';'), 'llvm');
+        renderCode('smt-code', headerComments(smt, ';'), 'smt');
+      }
+
+      // Update proof steps in bottom bar
+      const steps = document.getElementById('proof-steps');
+      steps.innerHTML = k.proofs.map(p => {
+        const label = proofLabel(p);
+        const r = v?.results[p];
+        const cls = r === 'unsat' ? 'unsat' : r ? 'fail' : 'pending';
+        const txt = r === 'unsat' ? 'UNSAT' : r ? 'FAIL' : '—';
+        return `<div class="proof-step">
+          <span class="step-label">${label}:</span>
+          <span class="step-val ${cls}" id="pstep-${p}">${txt}</span>
+        </div>`;
+      }).join('');
+    }
+
+    // Map MLIR op → SMT BV op for cross-highlight
+    const mlirToSmt = {
+      'arith.andi': 'bvand', 'arith.ori': 'bvor', 'arith.xori': 'bvxor',
+      'arith.shrui': 'bvlshr', 'arith.shrsi': 'bvashr', 'arith.shli': 'bvshl',
+      'arith.subi': 'bvsub', 'arith.addi': 'bvadd', 'arith.muli': 'bvmul',
+      'arith.extsi': 'sign_extend', 'arith.extui': 'zero_extend',
+      'vector.reduction': 'reduce', 'arith.constant': null,
+    };
+
+    function extractConstVal(line) {
+      // arith.constant dense<15> or arith.constant dense<4> etc
+      const m = line.match(/dense<(-?\d+)>/);
+      return m ? m[1] : null;
+    }
+
+    function extractVar(line) {
+      // Match %name = ... patterns in MLIR/LLVM
+      const m = line.match(/^\s*(%[\w]+)\s*=/);
+      return m ? m[1] : null;
+    }
+
+    function extractMlirOp(line) {
+      // Match arith.xxx or vector.xxx
+      const m = line.match(/(arith\.\w+|vector\.\w+)/);
+      return m ? m[1] : null;
+    }
+
+    function renderCode(elId, text, lang) {
+      const el = document.getElementById(elId);
+      el.className = 'code-content';
+      const lines = text.split('\n');
+      el.innerHTML = lines.map((line, i) => {
+        const num = i + 1;
+        const hl = highlightLine(line, lang);
+        const v = extractVar(line);
+        const vAttr = v ? ` data-var="${v.replace('%','')}"` : '';
+        const op = lang === 'mlir' ? extractMlirOp(line) : null;
+        const opAttr = op ? ` data-op="${op}"` : '';
+        return `<div class="code-line"${vAttr}${opAttr}><span class="ln">${num}</span><span class="lc">${hl}</span></div>`;
+      }).join('');
+    }
+
+    function highlightLine(line, lang) {
+      let s = line.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      // Comments
+      if ((lang === 'smt' || lang === 'llvm') && s.trimStart().startsWith(';'))
+        return `<span class="cm">${s}</span>`;
+      if ((lang === 'mlir' || lang === 'llvm') && s.trimStart().startsWith('//'))
+        return `<span class="cm">${s}</span>`;
+      // Keywords
+      if (lang === 'mlir') {
+        s = s.replace(/\b(func\.func|module|return|arith\.\w+|vector\.\w+)\b/g, '<span class="kw">$1</span>');
+        s = s.replace(/\b(vector&lt;\d+xi\d+&gt;|i\d+)\b/g, '<span class="ty">$1</span>');
+      }
+      if (lang === 'llvm') {
+        s = s.replace(/\b(define|declare|call|ret|entry|sext|zext|mul|add|sub)\b/g, '<span class="kw">$1</span>');
+        s = s.replace(/(&lt;\d+ x i\d+&gt;|i\d+)\b/g, '<span class="ty">$1</span>');
+      }
+      if (lang === 'smt') {
+        s = s.replace(/\b(assert|declare-fun|check-sat|not|bvadd|bvmul|sign_extend|zero_extend|extract|concat)\b/g, '<span class="kw">$1</span>');
+      }
+      return s;
+    }
+
+    function proofLabel(pid) {
+      if (pid.endsWith('layer1')) return 'L1';
+      if (pid.endsWith('layer2')) return 'L2';
+      if (pid.endsWith('e2e')) return 'E2E';
+      if (pid.endsWith('overflow_lemma')) return 'Lemma';
+      if (pid.endsWith('mlir_wasm')) return 'Wasm';
+      return pid.split('_').pop();
+    }
+
+    // ── Z3 (local WASM via Emscripten C API, using ccall) ──
+    let z3ctx = null;
+    let z3mod = null;
+
+    async function loadZ3() {
+      const dot = document.getElementById('z3-dot');
+      const text = document.getElementById('z3-text');
+      try {
+        text.textContent = 'Loading Z3 WASM (~15MB)...';
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'z3/z3-built.js';
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+
+        text.textContent = 'Initializing Z3...';
+        const mod = await initZ3({ locateFile: (f) => 'z3/' + f });
+        z3mod = mod;
+
+        // Use ccall (cwrap is not exported in this Emscripten build)
+        const cfg = mod.ccall('Z3_mk_config', 'number', [], []);
+        z3ctx = mod.ccall('Z3_mk_context', 'number', ['number'], [cfg]);
+        mod.ccall('Z3_del_config', null, ['number'], [cfg]);
+
+        z3 = true;
+        dot.className = 'dot ready';
+        text.textContent = 'Z3 ready';
+        document.getElementById('run-all').disabled = false;
+      } catch (e) {
+        console.error('Z3 load error:', e);
+        dot.className = 'dot error';
+        text.textContent = 'Z3 offline';
+        z3 = null;
+        document.getElementById('run-all').disabled = false;
+      }
+    }
+
+    async function runProof(smtStr) {
+      if (!z3 || !z3mod) {
+        return 'error: z3 not loaded';
+      }
+      await yieldUI();
+      try {
+        // Fresh context per proof to avoid "already declared" conflicts
+        const cfg = z3mod.ccall('Z3_mk_config', 'number', [], []);
+        const ctx = z3mod.ccall('Z3_mk_context', 'number', ['number'], [cfg]);
+        z3mod.ccall('Z3_del_config', null, ['number'], [cfg]);
+        const result = z3mod.ccall('Z3_eval_smtlib2_string', 'string', ['number', 'string'], [ctx, smtStr]);
+        z3mod.ccall('Z3_del_context', null, ['number'], [ctx]);
+        const lines = result.trim().split('\n');
+        return lines[lines.length - 1].trim();
+      } catch (e) {
+        console.warn('Z3 eval error:', e);
+        return 'error: ' + e.message;
+      }
+    }
+
+    // Yield to let browser repaint
+    function yieldUI() { return new Promise(r => setTimeout(r, 10)); }
+
+    // ── Run single kernel ──
+    async function runKernel(k) {
+      const badge = document.getElementById(`badge-${k.id}`);
+      badge.className = 'badge running'; badge.textContent = '...';
+
+      // If this kernel is active, reveal full file content
+      const isActive = activeKernel && activeKernel.id === k.id;
+      if (isActive) {
+        const [mlir, llvm, smt0] = await Promise.all([
+          loadFile('spec', k.mlir),
+          loadFile('spec', k.llvm),
+          loadFile('smt', k.proofs[0] + '.smt2'),
+        ]);
+        renderCode('mlir-code', mlir, 'mlir');
+        renderCode('llvm-code', llvm, 'llvm');
+        renderCode('smt-code', smt0, 'smt');
+      }
+      await yieldUI();
+
+      let kpass = true;
+      const results = {};
+      for (const pid of k.proofs) {
+        const stepEl = document.getElementById(`pstep-${pid}`);
+        if (isActive && stepEl) {
+          stepEl.className = 'step-val running'; stepEl.textContent = '...';
+        }
+        await yieldUI();
+
+        const smt = await loadFile('smt', pid + '.smt2');
+        const result = await runProof(smt);
+        results[pid] = result;
+
+        if (isActive && stepEl) {
+          stepEl.className = `step-val ${result === 'unsat' ? 'unsat' : 'fail'}`;
+          stepEl.textContent = result === 'unsat' ? 'UNSAT' : 'FAIL';
+        }
+        if (result !== 'unsat') kpass = false;
+        await yieldUI();
+      }
+
+      verified[k.id] = { results };
+      badge.className = `badge ${kpass ? 'unsat' : 'fail'}`;
+      badge.textContent = kpass ? 'UNSAT' : 'FAIL';
+      updateClearAll();
+      return kpass;
+    }
+
+    // ── Clear single kernel ──
+    async function clearKernel(k) {
+      delete verified[k.id];
+      const badge = document.getElementById(`badge-${k.id}`);
+      badge.className = 'badge pending'; badge.innerHTML = '&mdash;';
+
+      // If active, reset columns to header comments and clear proof steps
+      if (activeKernel && activeKernel.id === k.id) {
+        const [mlir, llvm, smt] = await Promise.all([
+          loadFile('spec', k.mlir),
+          loadFile('spec', k.llvm),
+          loadFile('smt', k.proofs[0] + '.smt2'),
+        ]);
+        renderCode('mlir-code', headerComments(mlir, '//'), 'mlir');
+        renderCode('llvm-code', headerComments(llvm, ';'), 'llvm');
+        renderCode('smt-code', headerComments(smt, ';'), 'smt');
+
+        for (const pid of k.proofs) {
+          const stepEl = document.getElementById(`pstep-${pid}`);
+          if (stepEl) { stepEl.className = 'step-val pending'; stepEl.textContent = '—'; }
+        }
+      }
+    }
+
+    // ── Run all ──
+    async function runAll() {
+      const btn = document.getElementById('run-all');
+      btn.disabled = true; btn.textContent = 'Running...';
+      document.getElementById('verdict').className = 'verdict-bar';
+
+      const t0 = performance.now();
+      let pass = 0, total = 0;
+
+      for (const k of kernels) {
+        const kpass = await runKernel(k);
+        total += k.proofs.length;
+        if (kpass) pass++;
+      }
+
+      const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+      document.getElementById('stat-time').textContent = elapsed + 's';
+
+      if (pass === kernels.length) {
+        const v = document.getElementById('verdict');
+        v.className = 'verdict-bar show';
+        v.innerHTML = `ALL ${total} PROOFS VERIFIED in ${elapsed}s &nbsp; <span class="sub">One spec. Two ISAs. Both correct.</span>`;
+      }
+
+      btn.disabled = false; btn.textContent = 'Run All';
+    }
+
+    // ── Clear all ──
+    function clearAll() {
+      for (const k of kernels) clearKernel(k);
+      document.getElementById('verdict').className = 'verdict-bar';
+      document.getElementById('stat-time').textContent = '—';
+    }
+
+    // ── Button handlers ──
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('.act-btn');
+      if (!btn) return;
+      const kid = btn.dataset.kid;
+      const action = btn.dataset.action;
+      const k = kernels.find(k => k.id === kid);
+      if (!k) return;
+      if (action === 'run') { selectKernel(k).then(() => runKernel(k)); }
+      else if (action === 'clear') { clearKernel(k); updateClearAll(); }
+    });
+
+    // ── Cross-column highlight ──
+    function clearHighlights() {
+      document.querySelectorAll('.code-line.hl').forEach(el => el.classList.remove('hl'));
+    }
+
+    document.getElementById('mlir-code').addEventListener('click', (e) => {
+      const line = e.target.closest('.code-line');
+      if (!line) return;
+      clearHighlights();
+
+      const varName = line.dataset.var;
+      const op = line.dataset.op;
+      if (!varName && !op) return;
+
+      // Highlight clicked MLIR line
+      line.classList.add('hl');
+
+      // Highlight matching LLVM IR lines (by variable name)
+      if (varName) {
+        document.querySelectorAll('#llvm-code .code-line').forEach(el => {
+          if (el.dataset.var === varName) el.classList.add('hl');
+        });
+      }
+
+      // For constants, highlight LLVM/SMT lines containing the constant value
+      const rawLine = line.querySelector('.lc')?.textContent || '';
+      const constVal = op === 'arith.constant' ? extractConstVal(rawLine) : null;
+      if (constVal) {
+        const bvPat = `bv${constVal} `;
+        let first = null;
+        document.querySelectorAll('#llvm-code .code-line').forEach(el => {
+          if (el.textContent.includes(`i8 ${constVal},`) || el.textContent.includes(`i8 ${constVal}>`)) el.classList.add('hl');
+        });
+        document.querySelectorAll('#smt-code .code-line').forEach(el => {
+          if (el.textContent.includes(bvPat)) { el.classList.add('hl'); if (!first) first = el; }
+        });
+        if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+
+      // Highlight matching SMT lines (by BV op)
+      if (op && op !== 'arith.constant') {
+        const smtOp = mlirToSmt[op];
+        if (smtOp) {
+          let first = null;
+          document.querySelectorAll('#smt-code .code-line').forEach(el => {
+            if (el.textContent.includes(smtOp)) {
+              el.classList.add('hl');
+              if (!first) first = el;
+            }
+          });
+          if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      }
+
+      // Also scroll LLVM to first match
+      const llvmHl = document.querySelector('#llvm-code .code-line.hl');
+      if (llvmHl) llvmHl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+
+    // Click on empty area clears highlights
+    document.querySelectorAll('.code-content').forEach(el => {
+      el.addEventListener('click', (e) => {
+        if (!e.target.closest('.code-line')) clearHighlights();
+      });
+    });
+
+    // ── Update Clear All button state ──
+    function updateClearAll() {
+      document.getElementById('clear-all').disabled = Object.keys(verified).length === 0;
+    }
+
+    // ── Init ──
+    document.getElementById('run-all').addEventListener('click', runAll);
+    document.getElementById('clear-all').addEventListener('click', () => {
+      clearAll();
+      updateClearAll();
+    });
+    await loadKernels();
+    loadZ3();
+  </script>
+</body>
+</html>

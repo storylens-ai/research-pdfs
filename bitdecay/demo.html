@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BitDecay — Per-Bit Error Simulator</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #e6edf3; --text2: #8b949e; --text3: #484f58;
+    --green: #39d353; --green-dim: rgba(57,211,83,0.15);
+    --red: #f85149; --red-dim: rgba(248,81,73,0.15);
+    --blue: #58a6ff; --purple: #bc8cff;
+    --yellow: #d29922;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; padding: 1.5rem 2rem;
+    display: flex; flex-direction: column; gap: 1.2rem;
+  }
+
+  /* Header */
+  .header h1 { font-size: 1.2rem; font-weight: 600; margin-bottom: 0.2rem; }
+  .header p { color: var(--text2); font-size: 0.8rem; line-height: 1.5; }
+  .header code { background: rgba(255,255,255,0.06); padding: 0.1rem 0.4rem; border-radius: 3px; font-size: 0.8rem; }
+
+  /* Controls bar */
+  .controls {
+    display: flex; gap: 1.5rem; align-items: flex-end; flex-wrap: wrap;
+    padding: 1rem 1.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .ctrl-group { display: flex; flex-direction: column; gap: 0.3rem; }
+  .ctrl-group label {
+    font-size: 0.7rem; font-weight: 600; color: var(--text2);
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .ctrl-group .val {
+    font-size: 0.75rem; color: var(--blue); font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  input[type="range"] {
+    -webkit-appearance: none; width: 180px; height: 4px;
+    background: var(--border); border-radius: 2px; outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px;
+    background: var(--blue); border-radius: 50%; cursor: pointer;
+  }
+  select, button {
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    padding: 0.4rem 0.8rem; border-radius: 4px; font-size: 0.8rem;
+    font-family: inherit; cursor: pointer;
+  }
+  select:hover, button:hover { border-color: var(--blue); }
+  button.primary { background: var(--blue); color: #000; border-color: var(--blue); font-weight: 600; }
+  button.primary:hover { opacity: 0.9; }
+
+  /* Mode toggle */
+  .mode-toggle {
+    display: flex; gap: 0; margin-left: auto;
+  }
+  .mode-toggle button {
+    border-radius: 0; border-right: none;
+    font-size: 0.75rem; padding: 0.35rem 0.7rem;
+  }
+  .mode-toggle button:first-child { border-radius: 4px 0 0 4px; }
+  .mode-toggle button:last-child { border-radius: 0 4px 4px 0; border-right: 1px solid var(--border); }
+  .mode-toggle button.active { background: var(--blue); color: #000; border-color: var(--blue); }
+
+  /* Main area */
+  .main-area {
+    display: flex; gap: 1.5rem; flex: 1; min-height: 0;
+  }
+
+  /* Sim panel */
+  .sim-panel {
+    flex: 1; display: flex; flex-direction: column; gap: 0.8rem;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 1rem 1.2rem; overflow: auto;
+  }
+  .sim-panel .sim-title {
+    font-size: 0.85rem; font-weight: 600; display: flex; align-items: center; gap: 0.6rem;
+  }
+  .sim-panel .sim-title .model-badge {
+    font-size: 0.7rem; padding: 0.15rem 0.5rem; border-radius: 10px;
+    font-weight: 600;
+  }
+
+  /* Grid */
+  .grid-container { position: relative; }
+  .grid-labels { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+  .grid-labels .axis-label { font-size: 0.65rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .bit-grid {
+    display: grid; gap: 2px;
+  }
+  .bit-cell {
+    width: 100%; aspect-ratio: 1; border-radius: 3px;
+    transition: background 0.15s, transform 0.1s;
+    position: relative;
+  }
+  .bit-cell.alive { background: var(--green); }
+  .bit-cell.corrupted { background: var(--red); animation: corrupt 0.3s ease-out; }
+  .bit-cell.pending { background: var(--border); }
+  .bit-cell.current { transform: scale(1.15); box-shadow: 0 0 8px rgba(88,166,255,0.5); }
+
+  @keyframes corrupt {
+    0% { transform: scale(1.3); background: #ff6b6b; }
+    100% { transform: scale(1); background: var(--red); }
+  }
+
+  /* Step labels */
+  .step-labels {
+    display: flex; gap: 2px; margin-top: 2px;
+  }
+  .step-label {
+    flex: 1; text-align: center;
+    font-size: 0.55rem; color: var(--text3);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+  .bit-labels {
+    display: flex; flex-direction: column; gap: 2px; justify-content: center;
+    margin-right: 4px;
+  }
+  .bit-label {
+    display: flex; align-items: center; justify-content: flex-end;
+    font-size: 0.55rem; color: var(--text3);
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  /* Stats bar */
+  .stats-bar {
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+    padding: 0.6rem 0; border-top: 1px solid var(--border);
+    font-size: 0.8rem;
+  }
+  .stat-item { display: flex; align-items: center; gap: 0.4rem; }
+  .stat-item .stat-label { color: var(--text2); font-size: 0.7rem; }
+  .stat-item .stat-val { font-family: 'SF Mono', 'Fira Code', monospace; font-weight: 600; }
+
+  /* Capacity meter */
+  .capacity-meter {
+    display: flex; align-items: center; gap: 0.6rem;
+    padding: 0.5rem 0;
+  }
+  .meter-bar {
+    flex: 1; height: 6px; background: var(--border); border-radius: 3px;
+    overflow: hidden; max-width: 200px;
+  }
+  .meter-fill {
+    height: 100%; border-radius: 3px; transition: width 0.3s, background 0.3s;
+  }
+  .meter-label { font-size: 0.7rem; color: var(--text2); font-family: 'SF Mono', 'Fira Code', monospace; }
+
+  /* Formula display */
+  .formula-display {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0.8rem 1rem;
+    font-family: 'SF Mono', 'Fira Code', monospace; font-size: 0.8rem;
+    line-height: 1.8;
+  }
+  .formula-display .dim { color: var(--text3); }
+  .formula-display .hl { color: var(--blue); font-weight: 600; }
+  .formula-display .res { color: var(--green); font-weight: 700; font-size: 0.9rem; }
+  .formula-display .res.bad { color: var(--red); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>One Bit at a Time</h1>
+  <p>Watch how per-step-per-bit errors accumulate. Each cell is one bit at one step. At every step, each surviving bit independently corrupts with probability <code>p = a &middot; k</code>.</p>
+</div>
+
+<div class="controls">
+  <div class="ctrl-group">
+    <label>Model / a-value</label>
+    <select id="model-select">
+      <option value="0.00010">Sonnet 4 (a = 0.00010)</option>
+      <option value="0.00014">Haiku 3.5 (a = 0.00014)</option>
+      <option value="0.00204">GPT-4o (a = 0.00204)</option>
+      <option value="0.00705" selected>GPT-4o-mini (a = 0.00705)</option>
+      <option value="0.00762">Qwen 32B (a = 0.00762)</option>
+      <option value="0.00810">LLaMA 70B (a = 0.00810)</option>
+      <option value="0.01042">Gemma 27B (a = 0.01042)</option>
+      <option value="0.02108">Gemma 9B (a = 0.02108)</option>
+      <option value="0.06574">Qwen 7B (a = 0.06574)</option>
+      <option value="custom">Custom...</option>
+    </select>
+  </div>
+
+  <div class="ctrl-group" id="custom-a-group" style="display:none">
+    <label>a <span class="val" id="a-display">0.00705</span></label>
+    <input type="range" id="a-slider" min="-4" max="-0.7" step="0.01" value="-2.15">
+  </div>
+
+  <div class="ctrl-group">
+    <label>k (bits) <span class="val" id="k-display">4</span></label>
+    <input type="range" id="k-slider" min="1" max="6" step="1" value="4">
+  </div>
+
+  <div class="ctrl-group">
+    <label>n (steps) <span class="val" id="n-display">15</span></label>
+    <input type="range" id="n-slider" min="1" max="40" step="1" value="15">
+  </div>
+
+  <div class="ctrl-group">
+    <label>Speed</label>
+    <select id="speed-select">
+      <option value="400">Slow</option>
+      <option value="150" selected>Normal</option>
+      <option value="50">Fast</option>
+    </select>
+  </div>
+
+  <button class="primary" id="btn-run">&#9654; Run</button>
+  <button id="btn-reset">Reset</button>
+
+  <div class="mode-toggle">
+    <button class="active" id="mode-single">Single</button>
+    <button id="mode-compare">Compare</button>
+  </div>
+</div>
+
+<div class="main-area">
+  <!-- Panel A (always visible) -->
+  <div class="sim-panel" id="panel-a">
+    <div class="sim-title">
+      <span id="title-a">Simulation</span>
+      <span class="model-badge" id="badge-a" style="background:var(--blue);color:#000">a = 0.00705</span>
+    </div>
+
+    <div class="formula-display" id="formula-a">
+      <span class="dim">p = a &middot; k = </span><span class="hl" id="p-val-a">0.0282</span>
+      <span class="dim"> &nbsp;|&nbsp; akn = </span><span class="hl" id="akn-val-a">0.423</span><br>
+      <span class="dim">&eta; = k &middot; exp(&minus;akn) = </span><span class="res" id="eta-val-a">2.63</span>
+      <span class="dim"> / </span><span id="eta-max-a">4</span>
+      <span class="dim"> bits &nbsp;(</span><span class="res" id="acc-val-a">65.5%</span><span class="dim">)</span>
+    </div>
+
+    <div class="capacity-meter">
+      <div class="meter-bar"><div class="meter-fill" id="meter-a" style="width:42%;background:var(--green)"></div></div>
+      <span class="meter-label" id="meter-label-a">akn = 0.42 &mdash; within capacity</span>
+    </div>
+
+    <div class="grid-container" id="grid-container-a">
+      <div style="display:flex">
+        <div class="bit-labels" id="bit-labels-a"></div>
+        <div style="flex:1">
+          <div class="bit-grid" id="grid-a"></div>
+          <div class="step-labels" id="step-labels-a"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats-bar" id="stats-a">
+      <div class="stat-item"><span class="stat-label">Step</span><span class="stat-val" id="step-counter-a">0 / 15</span></div>
+      <div class="stat-item"><span class="stat-label">Surviving</span><span class="stat-val" id="surviving-a" style="color:var(--green)">4 / 4</span></div>
+      <div class="stat-item"><span class="stat-label">Corrupted</span><span class="stat-val" id="corrupted-a" style="color:var(--red)">0</span></div>
+      <div class="stat-item"><span class="stat-label">Monte Carlo (100 runs)</span><span class="stat-val" id="mc-a" style="color:var(--purple)">—</span></div>
+    </div>
+  </div>
+
+  <!-- Panel B (compare mode) -->
+  <div class="sim-panel" id="panel-b" style="display:none">
+    <div class="sim-title">
+      <span id="title-b">Comparison</span>
+      <span class="model-badge" id="badge-b" style="background:var(--purple);color:#000">a = 0.06574</span>
+    </div>
+
+    <div class="ctrl-group" style="margin-bottom:0.5rem">
+      <label>Compare with</label>
+      <select id="model-select-b">
+        <option value="0.00010">Sonnet 4 (a = 0.00010)</option>
+        <option value="0.00014">Haiku 3.5 (a = 0.00014)</option>
+        <option value="0.00204">GPT-4o (a = 0.00204)</option>
+        <option value="0.00705">GPT-4o-mini (a = 0.00705)</option>
+        <option value="0.00762">Qwen 32B (a = 0.00762)</option>
+        <option value="0.00810">LLaMA 70B (a = 0.00810)</option>
+        <option value="0.01042">Gemma 27B (a = 0.01042)</option>
+        <option value="0.02108">Gemma 9B (a = 0.02108)</option>
+        <option value="0.06574" selected>Qwen 7B (a = 0.06574)</option>
+      </select>
+    </div>
+
+    <div class="formula-display" id="formula-b">
+      <span class="dim">p = a &middot; k = </span><span class="hl" id="p-val-b">0.263</span>
+      <span class="dim"> &nbsp;|&nbsp; akn = </span><span class="hl" id="akn-val-b">3.94</span><br>
+      <span class="dim">&eta; = k &middot; exp(&minus;akn) = </span><span class="res bad" id="eta-val-b">0.08</span>
+      <span class="dim"> / </span><span id="eta-max-b">4</span>
+      <span class="dim"> bits &nbsp;(</span><span class="res bad" id="acc-val-b">1.9%</span><span class="dim">)</span>
+    </div>
+
+    <div class="capacity-meter">
+      <div class="meter-bar"><div class="meter-fill" id="meter-b" style="width:100%;background:var(--red)"></div></div>
+      <span class="meter-label" id="meter-label-b">akn = 3.94 &mdash; beyond capacity</span>
+    </div>
+
+    <div class="grid-container" id="grid-container-b">
+      <div style="display:flex">
+        <div class="bit-labels" id="bit-labels-b"></div>
+        <div style="flex:1">
+          <div class="bit-grid" id="grid-b"></div>
+          <div class="step-labels" id="step-labels-b"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats-bar" id="stats-b">
+      <div class="stat-item"><span class="stat-label">Step</span><span class="stat-val" id="step-counter-b">0 / 15</span></div>
+      <div class="stat-item"><span class="stat-label">Surviving</span><span class="stat-val" id="surviving-b" style="color:var(--green)">4 / 4</span></div>
+      <div class="stat-item"><span class="stat-label">Corrupted</span><span class="stat-val" id="corrupted-b" style="color:var(--red)">0</span></div>
+      <div class="stat-item"><span class="stat-label">Monte Carlo (100 runs)</span><span class="stat-val" id="mc-b" style="color:var(--purple)">—</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+const MODEL_NAMES = {
+  '0.00010': 'Sonnet 4', '0.00014': 'Haiku 3.5', '0.00204': 'GPT-4o',
+  '0.00705': 'GPT-4o-mini', '0.00762': 'Qwen 32B', '0.00810': 'LLaMA 70B',
+  '0.01042': 'Gemma 27B', '0.02108': 'Gemma 9B', '0.06574': 'Qwen 7B'
+};
+
+let running = false;
+let animTimer = null;
+let compareMode = false;
+
+// ── DOM refs ──
+const $ = id => document.getElementById(id);
+const modelSelect = $('model-select');
+const modelSelectB = $('model-select-b');
+const aSlider = $('a-slider');
+const kSlider = $('k-slider');
+const nSlider = $('n-slider');
+const speedSelect = $('speed-select');
+const btnRun = $('btn-run');
+const btnReset = $('btn-reset');
+
+// ── Helpers ──
+function getA(panel) {
+  if (panel === 'b') return parseFloat(modelSelectB.value);
+  const v = modelSelect.value;
+  if (v === 'custom') return Math.pow(10, parseFloat(aSlider.value));
+  return parseFloat(v);
+}
+function getK() { return parseInt(kSlider.value); }
+function getN() { return parseInt(nSlider.value); }
+function getSpeed() { return parseInt(speedSelect.value); }
+function fmt(x, d) { return x < 0.001 ? x.toExponential(1) : x.toFixed(d || 4); }
+function pct(x) { return (x * 100).toFixed(1) + '%'; }
+
+// ── Grid building ──
+function buildGrid(panel) {
+  const k = getK(), n = getN();
+  const grid = $('grid-' + panel);
+  const stepLabels = $('step-labels-' + panel);
+  const bitLabels = $('bit-labels-' + panel);
+
+  // Cell size: shrink for large grids
+  const cellSize = n > 20 ? (n > 30 ? 12 : 16) : 22;
+
+  grid.style.gridTemplateColumns = `repeat(${n}, ${cellSize}px)`;
+  grid.style.gridTemplateRows = `repeat(${k}, ${cellSize}px)`;
+  grid.innerHTML = '';
+  stepLabels.innerHTML = '';
+  bitLabels.innerHTML = '';
+
+  // Bit labels
+  for (let b = 0; b < k; b++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'bit-label';
+    lbl.style.height = cellSize + 'px';
+    lbl.textContent = 'b' + b;
+    bitLabels.appendChild(lbl);
+  }
+
+  // Cells
+  for (let b = 0; b < k; b++) {
+    for (let s = 0; s < n; s++) {
+      const cell = document.createElement('div');
+      cell.className = 'bit-cell pending';
+      cell.dataset.bit = b;
+      cell.dataset.step = s;
+      cell.style.width = cellSize + 'px';
+      cell.style.height = cellSize + 'px';
+      grid.appendChild(cell);
+    }
+  }
+
+  // Step labels (show every few)
+  const labelEvery = n > 20 ? 5 : (n > 10 ? 2 : 1);
+  for (let s = 0; s < n; s++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'step-label';
+    lbl.style.width = cellSize + 'px';
+    lbl.textContent = (s % labelEvery === 0) ? (s + 1) : '';
+    stepLabels.appendChild(lbl);
+  }
+}
+
+// ── Formula update ──
+function updateFormula(panel) {
+  const a = getA(panel), k = getK(), n = getN();
+  const p = a * k;
+  const akn = a * k * n;
+  const eta = k * Math.exp(-akn);
+  const acc = Math.exp(-akn);
+
+  $('p-val-' + panel).textContent = fmt(p, 4);
+  $('akn-val-' + panel).textContent = fmt(akn, 3);
+  $('eta-val-' + panel).textContent = eta.toFixed(2);
+  $('eta-max-' + panel).textContent = k;
+  $('acc-val-' + panel).textContent = pct(acc);
+
+  const etaEl = $('eta-val-' + panel);
+  const accEl = $('acc-val-' + panel);
+  if (akn > 1.5) { etaEl.className = 'res bad'; accEl.className = 'res bad'; }
+  else { etaEl.className = 'res'; accEl.className = 'res'; }
+
+  // Capacity meter
+  const meterPct = Math.min(akn / 3 * 100, 100);
+  const meterColor = akn < 0.5 ? 'var(--green)' : akn < 1.5 ? 'var(--yellow)' : 'var(--red)';
+  const meterMsg = akn < 0.5 ? 'well within capacity' : akn < 1.5 ? 'near capacity limit' : 'beyond capacity!';
+  $('meter-' + panel).style.width = meterPct + '%';
+  $('meter-' + panel).style.background = meterColor;
+  $('meter-label-' + panel).textContent = 'akn = ' + fmt(akn, 2) + ' \u2014 ' + meterMsg;
+
+  // Badge
+  const aStr = fmt(a, 5);
+  const name = MODEL_NAMES[modelSelect.value] || (panel === 'b' ? MODEL_NAMES[modelSelectB.value] : 'Custom');
+  const badgeName = panel === 'b' ? (MODEL_NAMES[modelSelectB.value] || 'Model B') : name;
+  $('badge-' + panel).textContent = badgeName + ' (a = ' + aStr + ')';
+}
+
+// ── Monte Carlo ──
+function monteCarlo(a, k, n, runs) {
+  let survived = 0;
+  const p = a * k;
+  for (let r = 0; r < runs; r++) {
+    let alive = true;
+    for (let s = 0; s < n && alive; s++) {
+      for (let b = 0; b < k; b++) {
+        if (Math.random() < p) { alive = false; break; }
+      }
+    }
+    if (alive) survived++;
+  }
+  return survived / runs;
+}
+
+// ── Animation ──
+function runSimulation() {
+  if (running) return;
+  running = true;
+  btnRun.disabled = true;
+  btnRun.textContent = '\u23F8 Running...';
+
+  const k = getK(), n = getN(), speed = getSpeed();
+  const panels = compareMode ? ['a', 'b'] : ['a'];
+
+  // Build grids
+  panels.forEach(p => buildGrid(p));
+
+  // State arrays: bitState[panel][bit] = true (alive) or false
+  const bitState = {};
+  panels.forEach(p => {
+    bitState[p] = new Array(k).fill(true);
+    $('step-counter-' + p).textContent = '0 / ' + n;
+    $('surviving-' + p).textContent = k + ' / ' + k;
+    $('corrupted-' + p).textContent = '0';
+    $('mc-' + p).textContent = '\u2014';
+  });
+
+  let step = 0;
+
+  function animStep() {
+    if (step >= n) {
+      // Done — run Monte Carlo
+      panels.forEach(p => {
+        const a = getA(p);
+        const mcAcc = monteCarlo(a, k, n, 500);
+        $('mc-' + p).textContent = pct(mcAcc) + ' acc';
+      });
+      running = false;
+      btnRun.disabled = false;
+      btnRun.textContent = '\u25B6 Run';
+      return;
+    }
+
+    panels.forEach(p => {
+      const a = getA(p);
+      const prob = a * k;
+      const grid = $('grid-' + p);
+      const cells = grid.querySelectorAll('.bit-cell');
+
+      for (let b = 0; b < k; b++) {
+        const cellIdx = b * n + step;
+        const cell = cells[cellIdx];
+
+        // Remove current highlight from previous step
+        if (step > 0) {
+          const prevCell = cells[b * n + step - 1];
+          prevCell.classList.remove('current');
+        }
+
+        if (!bitState[p][b]) {
+          // Already dead
+          cell.className = 'bit-cell corrupted';
+        } else if (Math.random() < prob) {
+          // Corrupted this step
+          bitState[p][b] = false;
+          cell.className = 'bit-cell corrupted current';
+        } else {
+          cell.className = 'bit-cell alive current';
+        }
+      }
+
+      // Update stats
+      const alive = bitState[p].filter(x => x).length;
+      $('step-counter-' + p).textContent = (step + 1) + ' / ' + n;
+      $('surviving-' + p).textContent = alive + ' / ' + k;
+      $('surviving-' + p).style.color = alive === k ? 'var(--green)' : alive > 0 ? 'var(--yellow)' : 'var(--red)';
+      $('corrupted-' + p).textContent = k - alive;
+    });
+
+    step++;
+    animTimer = setTimeout(animStep, speed);
+  }
+
+  // Mark step 0 initial state (all alive at start, shown as pending)
+  animStep();
+}
+
+function resetSim() {
+  if (animTimer) clearTimeout(animTimer);
+  running = false;
+  btnRun.disabled = false;
+  btnRun.textContent = '\u25B6 Run';
+
+  const panels = compareMode ? ['a', 'b'] : ['a'];
+  const k = getK(), n = getN();
+  panels.forEach(p => {
+    buildGrid(p);
+    $('step-counter-' + p).textContent = '0 / ' + n;
+    $('surviving-' + p).textContent = k + ' / ' + k;
+    $('surviving-' + p).style.color = 'var(--green)';
+    $('corrupted-' + p).textContent = '0';
+    $('mc-' + p).textContent = '\u2014';
+  });
+}
+
+// ── Event listeners ──
+modelSelect.addEventListener('change', () => {
+  const custom = modelSelect.value === 'custom';
+  $('custom-a-group').style.display = custom ? 'flex' : 'none';
+  updateFormula('a');
+  if (!running) resetSim();
+});
+
+aSlider.addEventListener('input', () => {
+  $('a-display').textContent = fmt(Math.pow(10, parseFloat(aSlider.value)), 5);
+  updateFormula('a');
+});
+
+modelSelectB.addEventListener('change', () => {
+  updateFormula('b');
+  if (!running) resetSim();
+});
+
+kSlider.addEventListener('input', () => {
+  $('k-display').textContent = getK();
+  updateFormula('a');
+  if (compareMode) updateFormula('b');
+  if (!running) resetSim();
+});
+
+nSlider.addEventListener('input', () => {
+  $('n-display').textContent = getN();
+  updateFormula('a');
+  if (compareMode) updateFormula('b');
+  if (!running) resetSim();
+});
+
+btnRun.addEventListener('click', () => {
+  if (running) return;
+  resetSim();
+  runSimulation();
+});
+
+btnReset.addEventListener('click', resetSim);
+
+// Mode toggle
+$('mode-single').addEventListener('click', () => {
+  compareMode = false;
+  $('mode-single').classList.add('active');
+  $('mode-compare').classList.remove('active');
+  $('panel-b').style.display = 'none';
+  resetSim();
+});
+
+$('mode-compare').addEventListener('click', () => {
+  compareMode = true;
+  $('mode-compare').classList.add('active');
+  $('mode-single').classList.remove('active');
+  $('panel-b').style.display = 'flex';
+  updateFormula('b');
+  resetSim();
+});
+
+// ── Init ──
+updateFormula('a');
+buildGrid('a');
+</script>
+</body>
+</html>

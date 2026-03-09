@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgentGuard — Live Demo</title>
+  <style>
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface2: #1c2128;
+      --border: #30363d; --text: #e6edf3; --text2: #8b949e;
+      --green: #3fb950; --red: #f85149; --blue: #58a6ff;
+      --cyan: #39d353; --yellow: #d29922; --purple: #bc8cff;
+      --orange: #f0883e;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+      background: var(--bg); color: var(--text);
+      height: 100vh; overflow: hidden;
+      display: flex; flex-direction: column;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.5rem 1rem; border-bottom: 1px solid var(--border);
+      background: var(--surface); flex-shrink: 0;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 1rem; }
+    .topbar h1 { font-size: 1rem; color: var(--cyan); }
+    .badge-conn {
+      font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 4px;
+      background: var(--surface2); border: 1px solid var(--border);
+    }
+    .badge-conn .dot {
+      display: inline-block; width: 6px; height: 6px;
+      border-radius: 50%; margin-right: 0.3rem; vertical-align: middle;
+    }
+    .dot.off { background: var(--text2); }
+    .dot.on { background: var(--green); }
+    .dot.trying { background: var(--yellow); animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    .topbar-right { font-size: 0.7rem; color: var(--text2); }
+    .topbar-right span { color: var(--blue); }
+    .topbar-right .arr { color: var(--text2); margin: 0 0.2rem; }
+
+    /* ── Main 4-col ── */
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* Col 1: tree */
+    .tree-col {
+      width: 320px; min-width: 260px; border-right: 1px solid var(--border);
+      background: var(--surface); overflow-y: auto; flex-shrink: 0;
+    }
+    .tree-cat {
+      border-bottom: 1px solid var(--border);
+    }
+    .tree-cat-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.45rem 0.6rem; cursor: pointer; user-select: none;
+      font-size: 0.68rem; font-weight: bold; text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .tree-cat-header:hover { background: var(--surface2); }
+    .tree-cat-header .arrow { margin-right: 0.4rem; font-size: 0.55rem; opacity: 0.6; }
+    .tree-cat-header .count {
+      font-size: 0.6rem; font-weight: normal; opacity: 0.7;
+      background: var(--surface2); padding: 0.1rem 0.4rem; border-radius: 3px;
+    }
+    .tree-cat-body { display: none; }
+    .tree-cat.open .tree-cat-body { display: block; }
+
+    .tree-group-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.3rem 0.6rem 0.3rem 1.2rem; cursor: pointer; user-select: none;
+      font-size: 0.65rem; color: var(--text2);
+    }
+    .tree-group-header:hover { background: var(--surface2); }
+    .tree-group-header .count { font-size: 0.58rem; opacity: 0.6; }
+    .tree-group-body { display: none; }
+    .tree-group.open .tree-group-body { display: block; }
+
+    .tree-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0.25rem 0.6rem 0.25rem 2rem; cursor: pointer;
+      font-size: 0.7rem; border-left: 2px solid transparent;
+      transition: background 0.1s; gap: 0.3rem;
+    }
+    .tree-item:hover { background: var(--surface2); }
+    .tree-item.active { background: rgba(88,166,255,0.08); border-left-color: var(--blue); }
+    .tree-item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tree-item .badge {
+      font-size: 0.55rem; padding: 0.1rem 0.3rem; border-radius: 3px;
+      flex-shrink: 0; min-width: 1.2em; text-align: center;
+    }
+    .badge.idle { background: var(--surface2); color: var(--text2); }
+    .badge.running { background: var(--yellow); color: #000; }
+    .badge.pass { background: var(--green); color: #000; }
+    .badge.fail { background: var(--red); color: #fff; }
+
+    .ws-group-header {
+      color: var(--purple) !important;
+      font-weight: bold;
+      border-left: 2px solid var(--purple);
+    }
+    .ws-group-header .count {
+      background: var(--purple); color: #fff;
+      padding: 0.1rem 0.4rem; border-radius: 3px;
+    }
+    .ws-item { background: rgba(188,140,255,0.04); }
+    .ws-item:hover { background: rgba(188,140,255,0.10) !important; }
+    .ws-item.active { border-left-color: var(--purple) !important; background: rgba(188,140,255,0.12) !important; }
+    .ws-dot-indicator {
+      display: inline-block; width: 5px; height: 5px; border-radius: 50%;
+      background: var(--purple); flex-shrink: 0; margin-right: 0.3rem;
+    }
+
+    /* O×S dimension pills */
+    .pill { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; margin-left: 2px; }
+    .pill-local { background: #444; color: #aaa; }
+    .pill-trace { background: #1a3a5c; color: #6cb4ee; }
+    .pill-rel { background: #3a1a5c; color: #b46cee; }
+    .pill-formal { background: #1a4a2c; color: #6cee8c; }
+    .pill-oper { background: #4a3a1a; color: #eeb46c; }
+    .pill-info { background: #444; color: #aaa; }
+
+    #os-filters label { cursor: pointer; margin-right: 4px; }
+    #os-filters input[type="checkbox"] { margin-right: 1px; vertical-align: middle; }
+
+    .run-all-btn {
+      display: block; margin: 0.3rem 0.6rem; padding: 0.3rem;
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--blue); font-size: 0.65rem; font-family: inherit;
+      cursor: pointer; border-radius: 4px; text-align: center;
+    }
+    .run-all-btn:hover { background: var(--border); }
+
+    /* Cols 2-4 */
+    .code-area { flex: 1; display: flex; overflow: hidden; }
+    .code-col {
+      flex: 1; display: flex; flex-direction: column;
+      border-right: 1px solid var(--border); min-width: 0;
+    }
+    .code-col:last-child { border-right: none; }
+    .col-header {
+      padding: 0.4rem 0.7rem; font-size: 0.7rem; font-weight: bold;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      color: var(--text2); flex-shrink: 0; height: 2rem;
+      display: flex; justify-content: space-between; align-items: center;
+      overflow: hidden; white-space: nowrap;
+    }
+    .col-header .col-tag { font-size: 0.6rem; opacity: 0.7; }
+    .col-header.source { border-bottom: 2px solid var(--cyan); }
+    .col-header.source .col-tag { color: var(--cyan); }
+    .col-header.log { border-bottom: 2px solid var(--yellow); }
+    .col-header.log .col-tag { color: var(--yellow); }
+    .col-header.state { border-bottom: 2px solid var(--green); }
+    .col-header.state .col-tag { color: var(--green); }
+    .code-content {
+      flex: 1; overflow: auto; padding: 0.5rem 0.7rem;
+      font-size: 0.72rem; line-height: 1.6;
+      background: var(--bg); white-space: pre; tab-size: 2;
+    }
+    .code-content.empty {
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text2); font-size: 0.8rem; white-space: normal;
+    }
+    .code-line { display: flex; }
+    .code-line .ln {
+      color: var(--text2); opacity: 0.4; min-width: 3em;
+      text-align: right; padding-right: 1em; user-select: none;
+    }
+    .code-line .lc { flex: 1; }
+    .code-line.hl { background: rgba(88,166,255,0.12); }
+    .code-line.clickable { cursor: pointer; }
+    .code-line.clickable:hover { background: rgba(88,166,255,0.06); }
+
+    /* Syntax */
+    .kw { color: var(--purple); }
+    .cm { color: var(--text2); font-style: italic; }
+    .log-allow { color: var(--green); }
+    .log-block { color: var(--yellow); }
+    .log-release { color: var(--blue); }
+    .log-stale { color: var(--red); }
+    .log-reentrant { color: var(--cyan); }
+    .log-info { color: var(--text2); }
+    .state-inv { color: var(--green); font-weight: bold; }
+    .state-held { color: var(--yellow); }
+    .state-label { color: var(--text2); }
+
+    /* ── Bottom bar ── */
+    .bottombar {
+      border-top: 1px solid var(--border); background: var(--surface);
+      padding: 0.4rem 1rem; font-size: 0.72rem; flex-shrink: 0;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .bottom-left { display: flex; gap: 1.5rem; }
+    .bottom-item { min-width: 7rem; }
+    .bottom-item .label { color: var(--text2); }
+    .bottom-item .val { color: var(--cyan); font-weight: bold; display: inline-block; min-width: 2em; text-align: right; }
+  </style>
+</head>
+<body>
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <h1>AgentGuard</h1>
+      <span class="badge-conn"><span class="dot off" id="ws-dot"></span><span id="ws-text">Disconnected</span></span>
+    </div>
+    <div class="topbar-right">
+      <span>A = Layer &times; Property</span><span class="arr">&rarr;</span>
+      <span id="topbar-total">—</span> tests<span class="arr">&rarr;</span>
+      <span>4 taxonomy cells</span>
+    </div>
+  </div>
+
+  <!-- Main 4-column layout -->
+  <div class="main">
+    <div class="tree-col" id="tree-col">
+      <div style="padding:1rem;color:var(--text2);font-size:0.75rem">Loading test catalog...</div>
+    </div>
+
+    <div class="code-area">
+      <div class="code-col">
+        <div class="col-header source"><span class="col-tag">SOURCE</span>&ensp;<span id="source-file" style="color:var(--blue);font-weight:normal;overflow:hidden;text-overflow:ellipsis;min-width:0"></span></div>
+        <div class="code-content empty" id="source-code">Select a test</div>
+      </div>
+      <div class="code-col">
+        <div class="col-header log"><span class="col-tag">EVIDENCE</span>&ensp;<em style="font-weight:normal;font-size:0.6rem">what happened</em> <span id="log-count" style="color:var(--yellow);font-weight:normal"></span></div>
+        <div class="code-content empty" id="log-code">Run a test to see evidence</div>
+      </div>
+      <div class="code-col">
+        <div class="col-header state"><span class="col-tag">JUSTIFICATION</span>&ensp;<em style="font-weight:normal;font-size:0.6rem">why it's sufficient</em></div>
+        <div class="code-content empty" id="state-code">Click an evidence entry</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="bottombar">
+    <div class="bottom-left">
+      <div class="bottom-item"><span class="label">Total: </span><span class="val" id="stat-total">0</span></div>
+      <div class="bottom-item"><span class="label">Passed: </span><span class="val" id="stat-passed" style="color:var(--green)">0</span></div>
+      <div class="bottom-item"><span class="label">Failed: </span><span class="val" id="stat-failed" style="color:var(--red)">0</span></div>
+      <div class="bottom-item"><span class="label">WS: </span><span class="val" id="stat-ws-events">0</span></div>
+    </div>
+    <div class="bottom-right" style="color:var(--text2)">
+      <span id="stat-daemon">—</span>
+    </div>
+  </div>
+
+  <script type="module">
+    // ── State ──
+    let catalog = null;
+    let ws = null;
+    let activeItem = null;  // { type: 'test'|'live', id: string, catId: string, groupName: string }
+    const testResults = {};  // full_name → { passed, output }
+    let wsEventCount = 0;
+    let currentLiveId = null;
+    let liveEvents = {};  // demo_id → [events]
+    let totalPassed = 0, totalFailed = 0;
+
+    const CAT_COLORS = {
+      integrity: 'var(--green)',
+      termination: 'var(--yellow)',
+      compliance: 'var(--red)',
+      convergence: 'var(--blue)',
+    };
+
+    const CAT_INVARIANTS = {
+      integrity: {
+        cell: 'Integrity (Execution × Safety)',
+        formal: 'Runtime invariant checks verified by TLC model checker.',
+        technique: 'TLA+ spec (AgentGuardScheduler.tla) → TLC verification → Rust refinement mapping (Abadi & Lamport 1991)',
+      },
+      termination: {
+        cell: 'Termination (Execution × Liveness)',
+        formal: 'Every submitted task eventually completes or fails.',
+        technique: 'WF_vars(Next) in TLA+ → stale sweeper + retry budget in Rust',
+      },
+      compliance: {
+        cell: 'Compliance (Control × Safety)',
+        formal: 'Forbidden information flows are blocked.',
+        technique: 'O=Local: glob patterns ⊆ regular languages (Hopcroft & Ullman). O=Trace: monotone transfer on finite lattice (Knaster-Tarski)',
+      },
+      convergence: {
+        cell: 'Convergence (Control × Liveness)',
+        formal: 'Every tainted flow eventually resolves (denied or sanitized).',
+        technique: 'Monotone join on finite lattice → fixpoint in ≤ |Labels| steps (AgentGuardTaint.tla)',
+      },
+    };
+
+    // ── Load catalog from server ──
+    async function loadCatalog() {
+      try {
+        const resp = await fetch('/api/tests');
+        catalog = await resp.json();
+        document.getElementById('topbar-total').textContent = catalog.total;
+        document.getElementById('stat-total').textContent = catalog.total;
+        renderTree();
+      } catch (e) {
+        document.getElementById('tree-col').innerHTML =
+          `<div style="padding:1rem;color:var(--red);font-size:0.75rem">Failed to load: ${e.message}</div>`;
+      }
+    }
+
+    // ── Render tree ──
+    function renderTree() {
+      const col = document.getElementById('tree-col');
+      col.innerHTML = '';
+
+      // O×S filter bar
+      const filterDiv = document.createElement('div');
+      filterDiv.id = 'os-filters';
+      filterDiv.style.cssText = 'padding: 4px 8px; border-bottom: 1px solid #333; font-size: 11px;';
+      filterDiv.innerHTML = `
+        <div style="margin-bottom: 2px;">
+          O: <label><input type="checkbox" data-filter="obs" value="Local" checked> <span class="pill pill-local">Local</span></label>
+          <label><input type="checkbox" data-filter="obs" value="Trace" checked> <span class="pill pill-trace">Trace</span></label>
+          <label><input type="checkbox" data-filter="obs" value="Relational" checked> <span class="pill pill-rel">Rel.</span></label>
+        </div>
+        <div>
+          S: <label><input type="checkbox" data-filter="spec" value="Formal" checked> <span class="pill pill-formal">Formal</span></label>
+          <label><input type="checkbox" data-filter="spec" value="Operational" checked> <span class="pill pill-oper">Oper.</span></label>
+          <label><input type="checkbox" data-filter="spec" value="Informal" checked> <span class="pill pill-info">Info.</span></label>
+        </div>
+      `;
+      col.appendChild(filterDiv);
+      filterDiv.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', applyOsFilters);
+      });
+
+      for (const cat of catalog.categories) {
+        const catDiv = document.createElement('div');
+        catDiv.className = 'tree-cat';
+
+        const totalCount = cat.count;
+        const header = document.createElement('div');
+        header.className = 'tree-cat-header';
+        header.style.color = CAT_COLORS[cat.id] || 'var(--text)';
+        header.innerHTML = `<span><span class="arrow">▶</span>${cat.label}</span><span class="count">${totalCount}</span>`;
+        header.addEventListener('click', () => {
+          catDiv.classList.toggle('open');
+          header.querySelector('.arrow').textContent = catDiv.classList.contains('open') ? '▼' : '▶';
+        });
+        catDiv.appendChild(header);
+
+        const body = document.createElement('div');
+        body.className = 'tree-cat-body';
+
+        // Test groups (WS-tagged tests sorted first within each group)
+        for (const group of cat.groups) {
+          const groupDiv = document.createElement('div');
+          groupDiv.className = 'tree-group';
+
+          const gh = document.createElement('div');
+          gh.className = 'tree-group-header';
+          gh.innerHTML = `<span>▶ ${esc(group.name)}</span><span class="count">${group.tests.length}</span>`;
+          gh.addEventListener('click', () => {
+            groupDiv.classList.toggle('open');
+            gh.querySelector('span').textContent = (groupDiv.classList.contains('open') ? '▼ ' : '▶ ') + group.name;
+          });
+          groupDiv.appendChild(gh);
+
+          const gb = document.createElement('div');
+          gb.className = 'tree-group-body';
+          for (const test of group.tests) {
+            const item = document.createElement('div');
+            item.className = test.ws ? 'tree-item ws-item' : 'tree-item';
+            item.dataset.id = test.full_name;
+            item.dataset.obs = test.obs_class || 'Trace';
+            item.dataset.spec = test.spec_level || 'Informal';
+            if (test.ws) {
+              const dot = document.createElement('span');
+              dot.className = 'ws-dot-indicator';
+              dot.title = 'Click for live scenario';
+              dot.addEventListener('click', (e) => { e.stopPropagation(); selectTestWs(test, cat, group); });
+              item.appendChild(dot);
+            }
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'name';
+            nameSpan.title = test.full_name;
+            nameSpan.textContent = test.short_name;
+            item.appendChild(nameSpan);
+            // O×S dimension pills
+            const obsCls = test.obs_class === 'Relational' ? 'rel' : (test.obs_class || 'trace').toLowerCase();
+            const obsLabel = test.obs_class === 'Relational' ? 'Rel.' : (test.obs_class || 'Trace');
+            const specCls = test.spec_level === 'Formal' ? 'formal' : test.spec_level === 'Operational' ? 'oper' : 'info';
+            const specLabel = test.spec_level === 'Operational' ? 'Oper.' : test.spec_level === 'Informal' ? 'Info.' : (test.spec_level || 'Formal');
+            const pillsSpan = document.createElement('span');
+            pillsSpan.innerHTML = `<span class="pill pill-${obsCls}">${esc(obsLabel)}</span><span class="pill pill-${specCls}">${esc(specLabel)}</span>`;
+            item.appendChild(pillsSpan);
+            const badge = document.createElement('span');
+            badge.className = 'badge idle';
+            badge.id = 'badge-' + css(test.full_name);
+            badge.textContent = '—';
+            item.appendChild(badge);
+            item.addEventListener('click', () => selectTest(test, cat, group));
+            gb.appendChild(item);
+          }
+          groupDiv.appendChild(gb);
+          body.appendChild(groupDiv);
+        }
+
+        // Run all button
+        if (cat.count > 0) {
+          const btn = document.createElement('button');
+          btn.className = 'run-all-btn';
+          btn.textContent = `▶ Run all ${cat.count} tests`;
+          btn.addEventListener('click', () => runCategory(cat));
+          body.appendChild(btn);
+        }
+
+        catDiv.appendChild(body);
+        col.appendChild(catDiv);
+      }
+    }
+
+    // ── O×S filter logic ──
+    function applyOsFilters() {
+      const checkedObs = new Set();
+      const checkedSpec = new Set();
+      document.querySelectorAll('#os-filters input[data-filter="obs"]:checked').forEach(cb => checkedObs.add(cb.value));
+      document.querySelectorAll('#os-filters input[data-filter="spec"]:checked').forEach(cb => checkedSpec.add(cb.value));
+      document.querySelectorAll('.tree-item').forEach(item => {
+        const obs = item.dataset.obs;
+        const spec = item.dataset.spec;
+        if (checkedObs.has(obs) && checkedSpec.has(spec)) {
+          item.style.display = '';
+        } else {
+          item.style.display = 'none';
+        }
+      });
+    }
+
+    // ── Select test ──
+    async function selectTest(test, cat, group) {
+      clearActive();
+      const el = document.querySelector(`.tree-item[data-id="${CSS.escape(test.full_name)}"]`);
+      if (el) el.classList.add('active');
+      activeItem = { type: 'test', id: test.full_name, catId: cat.id, groupName: group.name, test, cat, group };
+
+      // Col 2 (SOURCE): info comment header + actual source code
+      document.getElementById('source-file').textContent = test.full_name;
+      const srcEl = document.getElementById('source-code');
+      srcEl.className = 'code-content';
+      const info = CAT_INVARIANTS[cat.id];
+      // Placeholder while loading
+      srcEl.innerHTML = [
+        `// ${info.cell} — ${group.name}`,
+        `// ${info.formal}`,
+        `// Technique: ${info.technique}`,
+        `//`,
+        `// Loading source...`,
+      ].map((l, i) => codeLine(i + 1, l, 'cm')).join('');
+      // Fetch source first (populates test._asserts), then show evidence
+      await loadSource(test, srcEl, info, group);
+
+      // Col 3 (EVIDENCE) + Col 4 (JUSTIFICATION)
+      const prev = testResults[test.full_name];
+      if (prev) {
+        showEvidence(test, prev, cat, group);
+      } else {
+        const stateEl = document.getElementById('state-code');
+        stateEl.className = 'code-content empty';
+        stateEl.textContent = 'Running test...';
+        runTest(test.full_name, cat, group);
+      }
+    }
+
+    async function loadSource(test, srcEl, info, group) {
+      try {
+        const resp = await fetch('/api/test/source', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: test.full_name }),
+        });
+        const data = await resp.json();
+        if (data.ok && data.source) {
+          const header = [
+            `// ${info.cell} — ${group.name}`,
+            `// Type: ${data.test_type || 'test'} (${data.file})`,
+            ...(data.bug_ref ? [`// ${data.bug_ref}`, `// Source: community bug survey (yiidtw/agentguard#47, #55)`] : []),
+            `// ${info.formal}`,
+            `// File: ${data.file}:${data.line}`,
+            ``,
+          ];
+          const srcLines = data.source.split('\n');
+          const all = [...header, ...srcLines];
+          srcEl.innerHTML = all.map((l, i) => {
+            const cls = i < header.length ? 'cm' : '';
+            return codeLine(i + 1, l, cls);
+          }).join('');
+          // Store asserts and fn-level context on test object for evidence rendering
+          if (data.asserts) test._asserts = data.asserts;
+          if (data.fn_context) test._fn_context = data.fn_context;
+        }
+      } catch {}
+    }
+
+    // ── Select test in WS visualization mode ──
+    async function selectTestWs(test, cat, group) {
+      clearActive();
+      const el = document.querySelector(`.tree-item[data-id="${CSS.escape(test.full_name)}"]`);
+      if (el) el.classList.add('active');
+      activeItem = { type: 'live', id: test.ws, catId: cat.id, groupName: group.name, test, cat, group };
+
+      // Col 2 (SOURCE): load source
+      document.getElementById('source-file').textContent = `${test.full_name} [ws]`;
+      const srcEl = document.getElementById('source-code');
+      srcEl.className = 'code-content';
+      const info = CAT_INVARIANTS[cat.id];
+      srcEl.innerHTML = [
+        `// ${info.cell} — ${group.name} [WebSocket mode]`,
+        `// Also runs as: cargo test ${test.short_name} --exact`,
+        `//`,
+        `// Loading source...`,
+      ].map((l, i) => codeLine(i + 1, l, 'cm')).join('');
+      await loadSource(test, srcEl, info, group);
+
+      // Col 3 (EVIDENCE): clear and prepare for WS daemon events
+      const logEl = document.getElementById('log-code');
+      logEl.className = 'code-content';
+      logEl.innerHTML = '';
+      liveEvents[test.ws] = [];
+      currentLiveId = test.ws;
+      document.getElementById('log-count').textContent = '';
+
+      // Col 4 (JUSTIFICATION): will be set by first WS event
+      const stateEl = document.getElementById('state-code');
+      stateEl.className = 'code-content empty';
+      stateEl.textContent = 'Waiting for events...';
+
+      // Run WS scenario
+      fetch(`/api/scenario/${test.ws}`, { method: 'POST' });
+    }
+
+    function clearActive() {
+      document.querySelectorAll('.tree-item.active').forEach(el => el.classList.remove('active'));
+    }
+
+    // ── Run test ──
+    async function runTest(fullName, cat, group) {
+      const badge = document.getElementById('badge-' + css(fullName));
+      const wsBadge = null;
+      [badge, wsBadge].forEach(b => { if (b) { b.className = 'badge running'; b.textContent = '...'; }});
+
+      const logEl = document.getElementById('log-code');
+      if (activeItem?.id === fullName) {
+        logEl.className = 'code-content';
+        logEl.innerHTML = codeLine(1, '⏳ Running test...');
+        document.getElementById('log-count').textContent = '';
+      }
+
+      try {
+        const resp = await fetch('/api/test/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: fullName }),
+        });
+        const result = await resp.json();
+        testResults[fullName] = result;
+
+        if (result.passed) totalPassed++; else totalFailed++;
+        updateStats();
+
+        const cls = result.passed ? 'badge pass' : 'badge fail';
+        const txt = result.passed ? '✓' : '✗';
+        [badge, wsBadge].forEach(b => { if (b) { b.className = cls; b.textContent = txt; }});
+
+        if (activeItem?.id === fullName) {
+          const t = activeItem.test || { full_name: fullName, short_name: fullName.split('::').pop(), evidence_type: 'assertion_result' };
+          showEvidence(t, result, activeItem.cat || cat, activeItem.group || group);
+        }
+      } catch (e) {
+        [badge, wsBadge].forEach(b => { if (b) { b.className = 'badge fail'; b.textContent = '!'; }});
+        if (activeItem?.id === fullName) {
+          logEl.className = 'code-content empty';
+          logEl.textContent = 'Error: ' + e.message;
+        }
+      }
+    }
+
+    // ── Col 3: Evidence (what happened) ──
+    // Primary: parse EVIDENCE: prefixed lines from test output (emitted by evidence! macro)
+    // Fallback: old heuristics for tests not yet migrated
+    function showEvidence(test, result, cat, group) {
+      const logEl = document.getElementById('log-code');
+      logEl.className = 'code-content';
+      const rawOutput = result.output || '';
+      const rawLines = rawOutput.split('\n').filter(l => l.trim());
+      let entries = [];
+
+      // Primary: parse EVIDENCE: lines from test output
+      const evLines = rawLines.filter(l => l.includes('EVIDENCE:'));
+      if (evLines.length > 0) {
+        for (const line of evLines) {
+          const content = line.replace(/.*EVIDENCE:\s*/, '');
+          let type = 'context', icon = '·';
+          if (content.startsWith('✓')) { type = 'pass'; icon = '✓'; }
+          else if (content.startsWith('✗')) { type = 'fail'; icon = '✗'; }
+          entries.push({ line: content, type, icon, idx: entries.length, detail: content });
+        }
+      } else {
+        // Fallback for tests not yet migrated to evidence! macro
+        for (const line of rawLines) {
+          if (line.includes('... ok')) {
+            entries.push({ line: `✓ ${line.trim()}`, type: 'pass', icon: '✓', idx: entries.length, detail: line.trim() });
+          } else if (line.includes('FAILED') || line.includes('panicked')) {
+            entries.push({ line: `✗ ${line.trim()}`, type: 'fail', icon: '✗', idx: entries.length, detail: line.trim() });
+          }
+        }
+      }
+
+      const typeToCls = { pass:'log-allow', fail:'log-stale', assert:'log-block', allow:'log-allow', block:'log-block', release:'log-release', stale:'log-stale', info:'log-info', context:'cm' };
+      logEl.innerHTML = entries.map(e => {
+        const cls = typeToCls[e.type] || 'log-info';
+        return `<div class="code-line clickable" data-log-idx="${e.idx}"><span class="ln">${e.idx + 1}</span><span class="lc"><span class="${cls}">${esc(e.line)}</span></span></div>`;
+      }).join('');
+
+      document.getElementById('log-count').textContent = `(${entries.length})`;
+
+      // Make lines clickable → Col 4 (Justification)
+      logEl.querySelectorAll('.clickable').forEach(el => {
+        el.addEventListener('click', () => {
+          logEl.querySelectorAll('.clickable').forEach(x => x.classList.remove('hl'));
+          el.classList.add('hl');
+          const idx = parseInt(el.dataset.logIdx);
+          showJustification(entries[idx], test, result, cat, group);
+        });
+      });
+
+      // Default: first entry
+      if (entries.length > 0) {
+        const first = logEl.querySelector('.clickable');
+        if (first) first.classList.add('hl');
+        showJustification(entries[0], test, result, cat, group);
+      }
+    }
+
+    /// Infer which invariants a test checks based on its category and name
+    function inferInvariants(test, cat) {
+      const name = test.full_name || '';
+      if (name.includes('type_ok')) return ['TypeOK'];
+      if (name.includes('skill_exclusivity')) return ['SkillExclusivity'];
+      if (name.includes('skill_consistency')) return ['SkillConsistency'];
+      if (name.includes('no_orphaned')) return ['NoOrphanedAssignment'];
+      if (name.includes('no_bypass')) return ['NoBypassSafety'];
+      if (name.includes('no_deadlock')) return ['NoDeadlockWithResources'];
+      if (name.includes('max_utilization')) return ['MaxUtilization'];
+      if (name.includes('only_skill_conflicts')) return ['OnlySkillConflictsBlock'];
+      if (name.includes('check_all')) return ['TypeOK', 'SkillExclusivity', 'SkillConsistency', 'NoOrphanedAssignment', 'NoBypassSafety', 'NoDeadlockWithResources', 'MaxUtilization', 'OnlySkillConflictsBlock'];
+      if (name.includes('bisimulation') || name.includes('state_mapping')) return ['Bisimulation ≡ Rust ↔ TLA+'];
+      if (name.includes('random_walk')) return ['TypeOK', 'SkillExclusivity', 'SkillConsistency'];
+      if (name.includes('lattice') || name.includes('taint')) return ['TaintSafety', 'LatticeMonotonicity'];
+      if (name.includes('kani')) return ['BoundedModelCheck'];
+      if (cat?.id === 'integrity') return ['TypeOK', 'SkillExclusivity'];
+      if (cat?.id === 'convergence') return ['TaintCompleteness'];
+      return ['PropertyHolds'];
+    }
+
+    // ── Run all tests in a category ──
+    async function runCategory(cat) {
+      for (const group of cat.groups) {
+        for (const test of group.tests) {
+          await runTest(test.full_name, cat, group);
+        }
+      }
+    }
+
+    // ── Col 4: Justification (why it's sufficient) — reactive to evidence click ──
+    function showJustification(entry, test, result, cat, group) {
+      const el = document.getElementById('state-code');
+      el.className = 'code-content';
+      const catId = cat?.id || activeItem?.catId || 'integrity';
+      const info = CAT_INVARIANTS[catId];
+      const evType = test.evidence_type || 'assertion_result';
+
+      const passed = result?.passed ?? true;
+      const verdict = passed ? '✓ HOLDS' : '✗ VIOLATED';
+
+      const lines = [];
+
+      // Section 1: What was observed (link back to evidence)
+      lines.push(`── Evidence ──`);
+      lines.push(`  ${entry?.line || '(no entry)'}`);
+      lines.push(``);
+
+      // Section 2: Why this is sufficient — depends on evidence type
+      lines.push(`── Justification ──`);
+
+      if (evType === 'invariant_trace') {
+        // Formal invariant — show the TLA+ property and refinement
+        const invName = entry?.detail || '';
+        lines.push(`  This test verifies a formal invariant.`);
+        lines.push(``);
+        if (invName.includes('TypeOK')) {
+          lines.push(`  TypeOK ≡ ∀s∈Skills: s.state ∈ {avail, busy}`);
+          lines.push(`           ∧ ∀t∈Tasks: t.state ∈ {pending, running, done, failed}`);
+          lines.push(`  Checked on Rust state via refinement mapping.`);
+        } else if (invName.includes('SkillExclusivity')) {
+          lines.push(`  SkillExclusivity ≡ ∀s∈Skills: |{t: t.assigned=s ∧ t.running}| ≤ 1`);
+          lines.push(`  No two tasks hold the same skill concurrently.`);
+        } else if (invName.includes('SkillConsistency')) {
+          lines.push(`  SkillConsistency ≡ s.busy ⟺ ∃t: t.assigned=s ∧ t.running`);
+          lines.push(`  Skill state is consistent with task assignments.`);
+        } else if (invName.includes('Bisimulation')) {
+          lines.push(`  Rust state ≈ TLA+ state (bisimulation relation)`);
+          lines.push(`  Every Rust transition has a matching TLA+ transition.`);
+        } else if (invName.includes('Taint') || invName.includes('Lattice')) {
+          lines.push(`  TaintSafety ≡ ∀c∈Calls: done(c) ∧ sink(c)`);
+          lines.push(`    ∧ ¬leq(label(c), Public) ⇒ c ∈ denied`);
+          lines.push(`  Monotone transfer on finite lattice (Knaster-Tarski).`);
+        } else if (invName.includes('BoundedModelCheck')) {
+          lines.push(`  Kani bounded model checker exhaustively verifies`);
+          lines.push(`  all reachable states up to the bound.`);
+        } else {
+          lines.push(`  ${invName}: verified by TLC / refinement mapping.`);
+        }
+        lines.push(``);
+        lines.push(`  Verdict: ${verdict}`);
+        lines.push(``);
+        lines.push(`── Formal Basis ──`);
+        lines.push(`  Cell: ${info.cell}`);
+        lines.push(`  ${info.formal}`);
+        lines.push(`  Technique: ${info.technique}`);
+
+      } else if (evType === 'daemon_events') {
+        // Daemon events — show how daemon behavior maps to TLA+ spec
+        lines.push(`  Daemon event observed at runtime.`);
+        lines.push(``);
+        if (entry?.type === 'allow') {
+          lines.push(`  Acquire granted → skill was available.`);
+          lines.push(`  TLA+: s.state = avail ∧ Next ⇒ s'.state = busy`);
+        } else if (entry?.type === 'block') {
+          lines.push(`  Acquire blocked → skill held by another session.`);
+          lines.push(`  TLA+: SkillExclusivity prevents double-assignment.`);
+        } else if (entry?.type === 'release') {
+          lines.push(`  Release completed → skill returned to pool.`);
+          lines.push(`  TLA+: s'.state = avail ∧ task'.state ∈ {done, failed}`);
+        } else if (entry?.type === 'stale') {
+          lines.push(`  Stale lock detected → sweeper reclaimed resource.`);
+          lines.push(`  TLA+: WF_vars(Next) guarantees eventual release.`);
+        } else {
+          lines.push(`  Runtime event: ${entry?.detail || '—'}`);
+        }
+        lines.push(``);
+        lines.push(`  Verdict: ${verdict}`);
+        lines.push(``);
+        lines.push(`── Formal Basis ──`);
+        lines.push(`  Cell: ${info.cell}`);
+        lines.push(`  ${info.formal}`);
+        lines.push(`  Technique: ${info.technique}`);
+
+      } else {
+        // assertion_result — show what property the assertion tests
+        lines.push(`  This test verifies a specific property via assertion.`);
+        lines.push(``);
+        const groupName = group?.name || activeItem?.groupName || '—';
+        if (groupName.includes('Mutex')) {
+          lines.push(`  Asserts that concurrent access to the same skill`);
+          lines.push(`  is properly serialized by the scheduler.`);
+        } else if (groupName.includes('Deadlock')) {
+          lines.push(`  Asserts that circular skill dependencies`);
+          lines.push(`  do not cause permanent blocking.`);
+        } else if (groupName.includes('TOCTOU') || groupName.includes('Atomicity')) {
+          lines.push(`  Asserts that check-then-act sequences are atomic,`);
+          lines.push(`  preventing time-of-check/time-of-use races.`);
+        } else if (groupName.includes('Deny') || groupName.includes('Path')) {
+          lines.push(`  Asserts that forbidden paths/commands are blocked.`);
+          lines.push(`  Basis: glob ⊆ regular languages (Hopcroft & Ullman).`);
+        } else if (groupName.includes('Credential') || groupName.includes('Delete') || groupName.includes('Overwrite') || groupName.includes('Misdirect') || groupName.includes('Escape')) {
+          lines.push(`  Bug scenario: asserts the vulnerability is caught.`);
+          lines.push(`  Regression test for known attack pattern.`);
+        } else if (groupName.includes('Stuck') || groupName.includes('Starvation')) {
+          lines.push(`  Asserts that the system does not get stuck.`);
+          lines.push(`  Liveness: every pending task eventually resolves.`);
+        } else {
+          lines.push(`  Asserts correctness of: ${groupName}`);
+        }
+        lines.push(``);
+        lines.push(`  Verdict: ${verdict}`);
+        lines.push(``);
+        lines.push(`── Formal Basis ──`);
+        lines.push(`  Cell: ${info.cell}`);
+        lines.push(`  ${info.formal}`);
+        lines.push(`  Technique: ${info.technique}`);
+      }
+
+      // Spec reference (always)
+      lines.push(``);
+      lines.push(`── Spec Reference ──`);
+      if (catId === 'integrity') {
+        lines.push(`  AgentGuardScheduler.tla — 8 invariants`);
+        lines.push(`  Refinement: Rust kernel.rs ↔ TLA+`);
+        lines.push(`  (Abadi & Lamport 1991)`);
+      } else if (catId === 'termination') {
+        lines.push(`  AgentGuardScheduler.tla — WF_vars(Next)`);
+        lines.push(`  SkillEventuallyFree ≡ □(s.busy ⇒ ◇s.avail)`);
+        lines.push(`  Impl: stale sweeper + retry budget`);
+      } else if (catId === 'compliance') {
+        lines.push(`  AgentGuardTaint.tla — TaintSafety`);
+        lines.push(`  O=Local: glob (Hopcroft & Ullman)`);
+        lines.push(`  O=Trace: Knaster-Tarski fixpoint`);
+      } else if (catId === 'convergence') {
+        lines.push(`  AgentGuardTaint.tla — TaintCompleteness`);
+        lines.push(`  Monotone join → fixpoint in ≤|L| steps`);
+      }
+
+      el.innerHTML = lines.map((l, i) => {
+        let cls = 'state-label';
+        if (l.includes('──')) cls = 'state-label';
+        else if (l.includes('HOLDS')) cls = 'state-inv';
+        else if (l.includes('VIOLATED')) cls = 'log-stale';
+        else if (l.includes('Cell:') || l.includes('Verdict:')) cls = 'state-held';
+        else if (l.includes('.tla') || l.includes('TLA+')) cls = 'log-release';
+        else if (l.includes('Refinement') || l.includes('Impl:') || l.includes('fixpoint') || l.includes('Knaster') || l.includes('Hopcroft') || l.includes('Abadi')) cls = 'log-info';
+        else if (l.includes('≡') || l.includes('∀') || l.includes('∧') || l.includes('⇒')) cls = 'kw';
+        return `<div class="code-line"><span class="ln">${i + 1}</span><span class="lc"><span class="${cls}">${esc(l)}</span></span></div>`;
+      }).join('');
+    }
+
+    // ── WebSocket ──
+    function connectWS() {
+      const dot = document.getElementById('ws-dot');
+      const text = document.getElementById('ws-text');
+      dot.className = 'dot trying';
+      text.textContent = 'Connecting...';
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${proto}//${location.host}/ws`;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onopen = () => { dot.className = 'dot on'; text.textContent = 'Live'; document.getElementById('stat-daemon').textContent = 'WS: ' + wsUrl; };
+        ws.onmessage = (msg) => {
+          try { onWsEvent(JSON.parse(msg.data)); } catch {}
+        };
+        ws.onclose = () => { dot.className = 'dot off'; text.textContent = 'Disconnected'; ws = null; setTimeout(connectWS, 3000); };
+        ws.onerror = () => { dot.className = 'dot off'; text.textContent = 'Error'; ws = null; };
+      } catch {
+        dot.className = 'dot off'; text.textContent = 'Failed';
+      }
+    }
+
+    function onWsEvent(event) {
+      wsEventCount++;
+      document.getElementById('stat-ws-events').textContent = wsEventCount;
+
+      if (!currentLiveId) return;
+      const events = liveEvents[currentLiveId] || [];
+      events.push(event);
+      liveEvents[currentLiveId] = events;
+
+      if (activeItem?.type === 'live' && activeItem.id === currentLiveId) {
+        const logEl = document.getElementById('log-code');
+        const ts = new Date(event.timestamp_ms).toISOString().slice(11, 23);
+        let icon = '·', cls = 'log-info';
+        switch (event.decision || event.action) {
+          case 'allow': icon = '✓'; cls = 'log-allow'; break;
+          case 'allow-reentrant': icon = '↻'; cls = 'log-reentrant'; break;
+          case 'block': icon = '✗'; cls = 'log-block'; break;
+          case 'stale_release': icon = '⚠'; cls = 'log-stale'; break;
+          case 'release': case 'ok': icon = '→'; cls = 'log-release'; break;
+          case 'denied': icon = '✗'; cls = 'log-stale'; break;
+        }
+        const skill = event.skill ? ` [${event.skill}]` : '';
+        const blocker = event.blocked_by ? ` (blocked by ${event.blocked_by})` : '';
+        const guard = event.guard_rule ? ` {${event.guard_rule}}` : '';
+        const text = `${ts} ${icon} ${event.action}${skill} ${event.session || ''}${blocker}${guard}`;
+        const idx = events.length;
+        const line = document.createElement('div');
+        line.className = 'code-line';
+        line.innerHTML = `<span class="ln">${idx}</span><span class="lc"><span class="${cls}">${esc(text)}</span></span>`;
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+        document.getElementById('log-count').textContent = `(${idx} events)`;
+      }
+    }
+
+    // ── Helpers ──
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function css(s) { return s.replace(/[^a-zA-Z0-9_-]/g, '_'); }
+    function codeLine(n, text, cls) {
+      const inner = cls ? `<span class="${cls}">${esc(text)}</span>` : esc(text);
+      return `<div class="code-line"><span class="ln">${n}</span><span class="lc">${inner}</span></div>`;
+    }
+    function updateStats() {
+      document.getElementById('stat-passed').textContent = totalPassed;
+      document.getElementById('stat-failed').textContent = totalFailed;
+    }
+
+    // ── Init ──
+    loadCatalog();
+    connectWS();
+  </script>
+</body>
+</html>
